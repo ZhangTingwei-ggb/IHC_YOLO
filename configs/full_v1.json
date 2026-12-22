@@ -1,0 +1,31 @@
+{
+  "name": "full_v1",
+  "data": "/media/linjiatai/086399513677BED71/zhang/dataset/20260924_gd_he_ihc/train",
+  "output": "ihc_yolo/runs/full_v1",
+  "queue_dir": "ihc_yolo/queue/full_v1",
+  "python": "/media/linjiatai/086399513677BED71/zhang/model/IHC_Tumor_WSIPipeline/.venv/bin/python",
+  "weights": "weights/pretrained/yolo11s-seg.pt",
+  "epochs": 30,
+  "train_limit": 0,
+  "val_limit": 0,
+  "test_limit": 0,
+  "image_size": 1024,
+  "workers": 2,
+  "max_det": 8192,
+  "mask_ratio": 4,
+  "memory_fraction": 0.65,
+  "seed": 20261211,
+  "precision": "fp32",
+  "expected_samples": {"train": 16164, "val": 1984, "test": 1702},
+  "gpu_uuid": "GPU-3dd54501-18cb-063d-07e7-382d25dda0ef",
+  "max_idle_memory_mib": 2048,
+  "max_idle_utilization_percent": 5,
+  "check_interval_seconds": 3600,
+  "idle_confirmation_seconds": 120,
+  "wait_for_process": {
+    "pid": 1178009,
+    "start_ticks": "72418008",
+    "boot_id": "d99d5aa2-e782-4d3f-8dc2-3059a6988aa6",
+    "description": "Existing Cerberus joint experiment queue (24 runs)"
+  }
+}

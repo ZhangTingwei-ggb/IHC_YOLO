@@ -1,0 +1,42 @@
+# Python bytecode and local tooling
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Local environment and editor state
+.env
+.env.*
+!.env.example
+.ultralytics/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Ultralytics dataset caches and generated experiment outputs
+*.cache
+ihc_yolo/runs/
+ihc_yolo/queue/
+*.log
+
+# Model checkpoints and exported model binaries
+*.pt
+*.pth
+*.onnx
+*.engine
+*.safetensors
+
+# Machine-specific config copies
+configs/*.local.json
+ihc_yolo/runs/full_v1/cells_subset/images/

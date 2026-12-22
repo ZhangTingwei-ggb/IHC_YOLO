@@ -1,0 +1,15 @@
+{
+  "thresholds": [
+    0.02,
+    0.0317977159464,
+    0.048373654968
+  ],
+  "method": "dataset positivity cutoff, then tertiles of positive training nuclei pooled across stains",
+  "score": "dab_mean_rgb2hed",
+  "data": "/media/linjiatai/086399513677BED71/zhang/dataset/20260924_gd_he_ihc/train",
+  "split": "train",
+  "patches": 16164,
+  "nuclei": 25213582,
+  "positive_nuclei": 3382910,
+  "doctor_validated": false
+}

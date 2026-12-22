@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IHC 核分级 · 分割轮廓</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#172e3a;--muted:#506775;--teal:#006d69;--line:#dce4e8}
+body{margin:0;color:var(--ink);background:#fff;font:14px/1.5 system-ui,"Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}
+header,nav,.row,.actions,footer{display:flex;align-items:center;gap:8px}
+header{padding:12px 20px;justify-content:space-between;border-bottom:1px solid var(--line);flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:18px;display:flex;align-items:center;gap:10px}h2{font-size:14px}
+svg{display:block}button,select{color:inherit;font:inherit;border:1px solid #cbd7db;background:#fff;border-radius:7px;cursor:pointer;min-height:34px;padding:5px 11px}
+button:hover,select:hover{background:#edf6f6;border-color:#75b1af}button:disabled{opacity:.4;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #6bc6c5;outline-offset:2px}
+nav button,.actions button{min-width:34px;padding:4px 9px;font-size:17px}select{width:clamp(155px,28vw,345px);text-overflow:ellipsis}
+main{display:grid;grid-template-columns:minmax(0,1fr) 302px;min-height:0;flex:1}
+body{height:100dvh;display:flex;flex-direction:column}
+article{display:flex;flex-direction:column;min-height:0;min-width:0;background:#192e38;color:#d9e6e9}
+.actions{padding:11px 16px;background:#213b47;justify-content:space-between;flex-wrap:wrap}
+.actions button{font-size:14px;background:transparent;color:white;border-color:#60808d}
+.actions button:hover,.actions [aria-pressed=true]{color:#153742;background:#d8f5f1}
+#zoom{min-width:52px;text-align:center}#name{font-size:12px;color:#bdcdd3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#stage{position:relative;flex:1;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+footer{padding:9px 16px;justify-content:space-between;color:#c6dbe1;font-size:12px;min-width:0}
+aside{padding:20px;overflow:auto;border-left:1px solid var(--line)}section+section{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+small,.hint{font-size:12px;color:var(--muted)}.row{justify-content:space-between}strong{font-size:25px;font-weight:600;letter-spacing:-.5px}
+.totals{display:grid;grid-template-columns:1fr 1fr;gap:12px}.totals div{display:flex;flex-direction:column;gap:4px}
+.bar{margin:14px 0 0;display:flex;overflow:hidden;border-radius:4px;height:7px;background:#eff3f5}
+#filters{display:grid;gap:7px;margin:12px 0 14px}.grade{display:flex;align-items:center;gap:9px;text-align:left;min-height:39px}
+.grade[aria-pressed=true]{background:#edf8f6;border-color:#6faeab;color:var(--teal)}.grade b{margin-left:auto;font-weight:600}
+i{display:inline-block;width:11px;height:11px;background:var(--c);border-radius:100%}#all{font-size:12px;min-height:26px;padding:2px 9px;color:var(--teal)}
+input{min-width:56px;width:47%;accent-color:var(--teal)}#detail{margin-top:10px;line-height:2}#detail b{font-weight:600}#shown{white-space:nowrap}
+@media(max-width:760px){body{height:auto}header{padding:10px 12px}main{display:block}article{height:65dvh;min-height:365px}aside{padding:16px;overflow:visible}.actions{padding:8px}.actions button{font-size:13px}#filters{grid-template-columns:1fr 1fr}nav{flex:1;justify-content:flex-end}select{flex:1;max-width:320px}footer{padding:8px}.row{gap:5px}}
+</style>
+<header>
+  <h1><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" rx="8" fill="#006d69"/><path d="M5 8 10 5 15 7 17 11 14 15 8 15 5 12ZM16 17 21 14 24 17 23 23 18 24 15 21Z" fill="none" stroke="white" stroke-width="1.7" stroke-linejoin="round"/></svg>IHC 细胞核分割轮廓</h1>
+  <nav><button id="prev" aria-label="上一张">‹</button><select id="patch" aria-label="选择图块"></select><button id="next" aria-label="下一张">›</button></nav>
+</header>
+<main>
+  <article>
+    <div class="actions">
+      <div class="row"><button id="map" hidden>返回总览</button><button id="original" aria-pressed="false">查看原图</button><span id="shown"></span></div>
+      <div class="row"><button id="minus" aria-label="缩小">−</button><output id="zoom">100%</output><button id="plus" aria-label="放大">＋</button><button id="reset">适应窗口</button></div>
+    </div>
+    <div id="stage"><canvas aria-label="原图与按 DAB 分级着色的细胞核分割轮廓，滚轮缩放，拖动平移，点击查看单核信息"></canvas></div>
+    <footer><span id="name"></span><span style="white-space:nowrap">滚轮缩放 · 拖动平移</span></footer>
+  </article>
+  <aside>
+    <section><div class="totals"><div><small id="scope">图块核数</small><strong id="count"></strong></div><div><small>阳性核比例</small><strong id="positive"></strong></div></div><div class="bar" id="bar"></div></section>
+    <section>
+      <div class="row"><h2>DAB 染色强度</h2><button id="all">显示全部</button></div>
+      <div id="filters"></div>
+      <label class="row">轮廓线宽 <input id="lineWidth" type="range" min="1" max="3" step="0.5"><output id="size"></output></label>
+    </section>
+    <section><h2>单核信息</h2><div id="detail" aria-live="polite"></div></section>
+    <section class="hint">点击等级可单独查看该颜色。局部图显示预测的细胞核分割边界；整片总览使用彩色点定位。统计包括当前图像内所有可评价核，含非肿瘤核。<p id="thresholds"></p></section>
+  </aside>
+</main>
+<script>
+'use strict';
+const settings=__SETTINGS__, patches=[__PATCHES__];
+const get=id=>document.getElementById(id), canvas=document.querySelector('canvas'), ctx=canvas.getContext('2d');
+const colors=settings.colors.map(rgb=>`rgb(${rgb.join(',')})`), labels=['0　阴性','1+　弱阳性','2+　中阳性','3+　强阳性'];
+const fmt=n=>n.toLocaleString('zh-CN');
+let index=0, filter=-1, original=false, selected=null, image=null, scale=1, fit=1, left=0, topY=0, drag=null;
+const lineWidth=get('lineWidth'); lineWidth.value=settings.contourWidth||2;
+const slide=settings.slide, isMap=()=>slide&&index===0;
+get('thresholds').textContent='DAB 分界值　'+settings.thresholds.map(x=>Number(x.toPrecision(5))).join(' / ');
+const layers=slide?colors.map((_,i)=>{const img=new Image();img.onload=()=>{if(isMap())draw()};img.src=`fields/grade_${i}.png`;return img;}):[];
+patches.forEach((p,i)=>{
+  const coords=p.name.match(/cx(\d+)_cy(\d+)/);
+  const title=coords?`(${coords[1]}, ${coords[2]})`:p.name;
+  const prefix=slide?(i===0?(slide.whole?'整片总览':'区域总览'):`${i} / ${patches.length-1}`):`${i+1} / ${patches.length}`;
+  get('patch').add(new Option(`${prefix}　${p.stain==='unknown'?'IHC':p.stain.replace('KI67','Ki-67')}　${title}`,i));
+});
+function updateDetails(){
+  const detail=get('detail'); detail.replaceChildren();
+  if(!selected){detail.className='hint';detail.textContent=isMap()?'点击总览任意位置打开局部轮廓图。缩略图上的点可能重合，核数按原始记录统计。':'点击一个细胞核轮廓，查看核内 DAB 均值和检测置信度。';return;}
+  const [x,y,g,dab,conf]=selected;
+  const id=selected[5];
+  detail.className='';
+  let position=`(${x}, ${y})`;
+  if(slide){
+    const [x0,y0]=patches[index].origin;
+    position=`(${(slide.x+(x0+x+.5)*slide.width/slide.nx).toFixed(1)}, ${(slide.y+(y0+y+.5)*slide.height/slide.ny).toFixed(1)})`;
+  }
+  for(const [key,value] of [['核编号',`#${id}`],['分级',labels[g]],[slide?'原片坐标':'坐标',position],['DAB 均值',dab.toFixed(6)],['检测置信度',`${(conf*100).toFixed(1)}%`]]){
+    const row=document.createElement('div'), b=document.createElement('b');row.className='row';b.textContent=value;row.append(key,b);detail.append(row);
+  }
+}
+function draw(){
+  const w=canvas.clientWidth, h=canvas.clientHeight;
+  ctx.clearRect(0,0,w,h);if(!image)return;
+  const bounded=(offset,space)=>space>=0?space/2:Math.min(0,Math.max(offset,space));
+  left=bounded(left,w-image.width*scale);topY=bounded(topY,h-image.height*scale);
+  ctx.drawImage(image,left,topY,image.width*scale,image.height*scale);
+  let visible=0;
+  if(!original&&isMap()){
+    layers.forEach((layer,g)=>{
+      if((filter===-1||filter===g)&&layer.naturalWidth)ctx.drawImage(layer,left,topY,image.width*scale,image.height*scale);
+    });
+  }
+  if(!original&&!isMap())for(const p of patches[index].nuclei){
+    if(filter>=0 && p[2]!==filter)continue;
+    const polygon=p[6], rings=[polygon,...(p[7]||[])];
+    if(!polygon||polygon.length<3)continue;
+    const xs=polygon.map(point=>point[0]), ys=polygon.map(point=>point[1]);
+    const minX=left+(Math.min(...xs)+.5)*scale, maxX=left+(Math.max(...xs)+.5)*scale;
+    const minY=topY+(Math.min(...ys)+.5)*scale, maxY=topY+(Math.max(...ys)+.5)*scale;
+    if(maxX<0||minX>w||maxY<0||minY>h)continue;
+    visible++;
+    ctx.beginPath();
+    for(const ring of rings){
+      if(!ring||ring.length<3)continue;
+      ctx.moveTo(left+(ring[0][0]+.5)*scale,topY+(ring[0][1]+.5)*scale);
+      for(let i=1;i<ring.length;i++)ctx.lineTo(left+(ring[i][0]+.5)*scale,topY+(ring[i][1]+.5)*scale);
+      ctx.closePath();
+    }
+    ctx.fillStyle=colors[p[2]];ctx.globalAlpha=.10;ctx.fill('evenodd');ctx.globalAlpha=1;
+    if(selected===p){ctx.strokeStyle='#102d42';ctx.lineWidth=Math.min(4,Math.max(2,Number(lineWidth.value)*scale+1));ctx.stroke();}
+    ctx.strokeStyle=colors[p[2]];ctx.lineWidth=Math.max(.7,Math.min(3,Number(lineWidth.value)*scale));ctx.stroke();
+  }
+  get('shown').textContent=isMap()?'点击切片查看局部':original?'已隐藏轮廓':`视野内 ${fmt(visible)} 个核轮廓`;
+  get('zoom').textContent=Math.round(100*scale)+'%';get('size').textContent=lineWidth.value+' px';
+  get('minus').disabled=scale<=fit;get('plus').disabled=scale>=Math.max(8,fit);
+}
+function reset(){
+  if(!image)return;
+  fit=Math.min(canvas.clientWidth/image.width,canvas.clientHeight/image.height);
+  scale=fit;left=0;topY=0;draw();
+}
+function zoom(factor,x=canvas.clientWidth/2,y=canvas.clientHeight/2){
+  const next=Math.max(fit,Math.min(8,scale*factor));
+  left=x-(x-left)*next/scale;topY=y-(y-topY)*next/scale;scale=next;draw();
+}
+function show(grade,raw=false){
+  original=raw;filter=grade;selected=null;updateDetails();
+  get('original').textContent=raw?'返回轮廓':'查看原图';get('original').setAttribute('aria-pressed',raw);
+  [...get('filters').children].forEach((button,g)=>button.setAttribute('aria-pressed',!raw&&g===grade));
+  draw();
+}
+window.loadField=(i,nuclei)=>{if(i===index){patches[i].nuclei=nuclei;render(i);}};
+function load(i){
+  if(slide&&index!==i)delete patches[index].nuclei;
+  index=i;const patch=patches[i];image=null;get('patch').value=i;get('prev').disabled=i===0;get('next').disabled=i===patches.length-1;
+   get('map').hidden=!slide||isMap();lineWidth.disabled=!!isMap();
+  get('scope').textContent=isMap()?(slide.whole?'整片核数':'区域核数'):'图块核数';
+  get('shown').textContent='正在加载';ctx.clearRect(0,0,canvas.clientWidth,canvas.clientHeight);
+  if(patch.data){
+    const script=document.createElement('script');script.src=patch.data;
+    script.onload=()=>script.remove();script.onerror=()=>{if(index===i)get('shown').textContent='核轮廓数据读取失败';script.remove();};
+    document.body.append(script);
+  }else{patch.nuclei??=[];render(i);}
+}
+function render(i){
+  const patch=patches[i];
+  get('name').textContent=patch.name;get('name').title=patch.name;
+  const counts=patch.counts||[0,0,0,0];
+  if(!patch.counts)patch.nuclei.forEach(p=>counts[p[2]]++);
+  const total=counts.reduce((a,b)=>a+b,0);
+  get('count').textContent=fmt(total);get('positive').textContent=total?((total-counts[0])/total*100).toFixed(2)+'%':'—';
+  get('bar').replaceChildren();get('filters').replaceChildren();
+  counts.forEach((n,g)=>{
+    const segment=document.createElement('div');segment.style.width=(total?n/total*100:0)+'%';segment.style.background=colors[g];get('bar').append(segment);
+    const button=document.createElement('button'),dot=document.createElement('i'),number=document.createElement('b');
+    button.className='grade';dot.style.setProperty('--c',colors[g]);number.textContent=fmt(n);
+    button.append(dot,labels[g],number);button.onclick=()=>show(filter===g&&!original?-1:g);get('filters').append(button);
+  });
+  show(filter,original);
+  const img=new Image();img.onload=()=>{if(index===i){image=img;reset();}};img.onerror=()=>{get('shown').textContent='图像读取失败';};
+  img.src=patch.image;
+}
+get('prev').onclick=()=>load(index-1);get('next').onclick=()=>load(index+1);get('patch').onchange=e=>load(+e.target.value);
+get('map').onclick=()=>load(0);
+get('all').onclick=()=>show(-1);get('original').onclick=()=>show(filter,!original);
+get('plus').onclick=()=>zoom(1.4);get('minus').onclick=()=>zoom(1/1.4);get('reset').onclick=reset;lineWidth.oninput=draw;
+canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.18:1/1.18,e.offsetX,e.offsetY);};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,left,topY};};
+canvas.onpointermove=e=>{if(drag){left=drag.left+e.clientX-drag.x;topY=drag.topY+e.clientY-drag.y;draw();}};
+canvas.onpointercancel=()=>{drag=null;};
+canvas.onpointerup=e=>{
+  if(!drag)return;
+  const moved=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);drag=null;
+  if(moved>4||!image)return;
+  if(isMap()){
+    const u=(e.offsetX-left)/(scale*image.width),v=(e.offsetY-topY)/(scale*image.height);
+    if(u>=0&&v>=0&&u<1&&v<1)load(1+Math.floor(v*slide.ny/slide.step)*slide.cols+Math.floor(u*slide.nx/slide.step));
+    return;
+  }
+  if(original)return;
+  const imageX=(e.offsetX-left)/scale-.5,imageY=(e.offsetY-topY)/scale-.5;
+  let best=Infinity;selected=null;
+  for(const p of patches[index].nuclei){
+    if(filter>=0&&p[2]!==filter)continue;
+    const polygon=p[6];
+    if(!polygon||polygon.length<3)continue;
+    const inside=(ring)=>{
+      let hit=false;
+      for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+        const [xi,yi]=ring[i],[xj,yj]=ring[j];
+        if((yi>imageY)!==(yj>imageY)&&imageX<(xj-xi)*(imageY-yi)/(yj-yi)+xi)hit=!hit;
+      }
+      return hit;
+    };
+    if(!inside(polygon)||(p[7]||[]).some(inside))continue;
+    const dist=Math.hypot(imageX-p[0],imageY-p[1]);
+    if(dist<best){selected=p;best=dist;}
+  }
+  updateDetails();draw();
+};
+new ResizeObserver(()=>{
+  const dpr=window.devicePixelRatio||1;
+  canvas.width=Math.round(canvas.clientWidth*dpr);canvas.height=Math.round(canvas.clientHeight*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0);reset();
+}).observe(canvas);
+load(0);
+</script>
+</html>
