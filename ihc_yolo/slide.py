@@ -30,6 +30,34 @@ CONTOUR_MAGIC = b'PAWSCN01'
 CONTOUR_HEADER = struct.Struct('<8sIB3x')
 CONTOUR_FEATURE_HEADER = struct.Struct('<BH')
 CONTOUR_RING_HEADER = struct.Struct('<I')
+DAB_FILE = 'dab.bin'
+DAB_MAGIC = b'PAWSDAB1'
+DAB_HEADER = struct.Struct('<8sII')
+
+
+class DabWriter:
+    """Keep the original point and contour formats; both use this same nucleus order."""
+
+    def __init__(self, stream):
+        self.stream = stream
+        self.starts = [0]
+        stream.write(DAB_HEADER.pack(DAB_MAGIC, 0, 0))
+
+    def write_tile(self, scores):
+        # Preserve the score used by bisect_right, even at an exact calibration boundary.
+        values = np.fromiter(scores, dtype='<f8')
+        if not len(values) or not np.isfinite(values).all() or np.any(values < 0):
+            raise ValueError('Expected one finite non-negative DAB value per nucleus')
+        self.stream.write(values.tobytes())
+        self.starts.append(self.starts[-1] + len(values))
+
+    def finish(self, point_count, tile_count):
+        if self.starts[-1] != point_count or len(self.starts) != tile_count + 1:
+            raise ValueError('DAB counts do not match the point and contour archives')
+        # The last offset is a sentinel. Put the index last so slides stream in one pass.
+        self.stream.write(np.asarray(self.starts, dtype='<u4').tobytes())
+        self.stream.seek(0)
+        self.stream.write(DAB_HEADER.pack(DAB_MAGIC, point_count, tile_count))
 
 
 @dataclass
@@ -395,6 +423,7 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
         point_file = stack.enter_context(point_path.open('wb+'))
         point_file.write(POINTS_HEADER.pack(POINTS_MAGIC, 0))
         contour_file = stack.enter_context(contour_path.open('wb'))
+        dab_writer = DabWriter(stack.enter_context((output / DAB_FILE).open('wb')))
         csv_writer = geo = None
         if keep_analysis:
             csv_file = stack.enter_context(gzip.open(output / 'nuclei.csv.gz', 'wt', compresslevel=3, newline=''))
@@ -437,6 +466,7 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
 
                 point_started = time.monotonic()
                 point_count += write_packed_points(point_file, tile, nuclei)
+                dab_writer.write_tile(n['dab_mean_rgb2hed'] for n in nuclei)
                 point_binary_seconds += time.monotonic() - point_started
 
             if keep_analysis:
@@ -477,6 +507,7 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
             geo.write('\n]}\n')
         point_file.seek(0)
         point_file.write(POINTS_HEADER.pack(POINTS_MAGIC, point_count))
+        dab_writer.finish(point_count, len(prediction_tiles))
 
     if point_count != total:
         raise RuntimeError(f'Packed point count mismatch: {point_count} != {total}')
@@ -517,11 +548,11 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
     }
     image_view_export = {
         'contour_file': contour_path.name,
-        'contour_tiles': contour_count,
         'points_file': point_path.name,
         'points_format': 'pathoalign-packed-v1',
         'contour_format': 'pathoalign-contours-v1',
-        'pyramid_archive': pyramid['file'],
+        'dab_file': DAB_FILE,
+        'dab_format': 'pathoalign-dab-v1',
     }
     save_json(output / 'summary.json', {
         **metadata, 'mode': 'wsi', 'wsi': str(args.wsi.resolve()), 'stain': args.stain,
@@ -530,7 +561,8 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
         'mpp': [reader.mpp_x, reader.mpp_y], 'mpp_source': reader.mpp_source, 'target_mpp': MPP,
         'grid': vars(grid), 'tile_size': args.tile_size, 'margin': args.margin, 'tiles': tile_count,
         'mask_iou': args.mask_iou, 'stats': dict(stats), 'skipped': dict(skipped), 'hit_max_det': truncated,
-        'image_view_export': image_view_export, 'analysis_exports': keep_analysis,
+        'image_view_export': {**image_view_export, 'contour_tiles': contour_count, 'pyramid_archive': pyramid['file']},
+        'analysis_exports': keep_analysis,
         'timings_seconds': timing_report, 'elapsed_seconds': elapsed,
         **summarize([counts[i] for i in range(4)])})
     save_json(output / 'image_view_wsi.json', {
@@ -546,10 +578,7 @@ def write_slide(reader, grid, args, detect, thresholds, metadata, started=None, 
             'max_level': pyramid['max_level'],
             'tiles': pyramid['tiles'],
         },
-        'points_file': point_path.name,
-        'points_format': 'pathoalign-packed-v1',
-        'contour_file': contour_path.name,
-        'contour_format': 'pathoalign-contours-v1',
+        **image_view_export,
         'grid_origin_level0': [grid.x, grid.y],
         'level0_mpp': [reader.mpp_x, reader.mpp_y],
         'target_mpp': MPP,

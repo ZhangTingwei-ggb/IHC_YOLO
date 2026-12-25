@@ -1,6 +1,6 @@
 # IHC 细胞核检测与 DAB 四级分级
 
-这是位于 `zhang/model/IHC_YOLO/` 的独立副本，与原项目 `IHC_Tumor_WSIPipeline/ihc_yolo/` 使用相同代码。三个目录统一放在 `IHC_YOLO/` 下：`ihc_yolo/`（流程代码）、`ihc_pipeline/`（依赖模块 `common.py`、`wsi.py`）、`weights/pretrained/yolo11s-seg.pt`（预训练权重）。默认推理权重为 `ihc_yolo/runs/expanded_v1/weights/best.pt`。全量训练完成后的权重位于 `ihc_yolo/runs/full_v1/weights/best.pt`；使用全量权重时需显式传入 `--weights`，省略该参数仍会使用默认的 `expanded_v1` 权重。训练及测试评估完成、生成 `ihc_yolo/runs/full_v1/result.json` 后，再使用全量权重推理。示例运行结果和验证报告保存在原项目目录；推理后会在新的输出目录生成对应结果。`run.sh` 优先使用本副本或原项目的 `.venv`，最后回退到系统 `python3`。
+这是位于 `zhang/model/IHC_YOLO/` 的独立副本，源自 `IHC_Tumor_WSIPipeline/ihc_yolo/`，另支持 PathoAlign WSI 逐核 DAB 导出与补算。三个目录统一放在 `IHC_YOLO/` 下：`ihc_yolo/`（流程代码）、`ihc_pipeline/`（依赖模块 `common.py`、`wsi.py`）、`weights/pretrained/yolo11s-seg.pt`（预训练权重）。默认推理权重为 `ihc_yolo/runs/expanded_v1/weights/best.pt`。全量训练完成后的权重位于 `ihc_yolo/runs/full_v1/weights/best.pt`；使用全量权重时需显式传入 `--weights`，省略该参数仍会使用默认的 `expanded_v1` 权重。训练及测试评估完成、生成 `ihc_yolo/runs/full_v1/result.json` 后，再使用全量权重推理。示例运行结果和验证报告保存在原项目目录；推理后会在新的输出目录生成对应结果。`run.sh` 优先使用本副本或原项目的 `.venv`，最后回退到系统 `python3`。
 
 `ihc_yolo/run.sh` 同时支持 **IHC 图块**和**整张 WSI（SVS 等 OpenSlide 格式）**。YOLO11s-seg 预测一个 `nucleus` 类，逐核还原轮廓，在 patch 和 WSI 局部视图中显示按 DAB 分级着色的分割边界，再从原始 RGB 图像测量核内 DAB 均值。训练和推理都只用 IHC。统计范围是图像里所有可评价核，包含可能的非肿瘤核。
 
@@ -104,9 +104,9 @@ bash ihc_yolo/run.sh predict \
   --output ihc_yolo/runs/full_v1_wsi_demo
 ```
 
-将该推理输出目录整体导入 `image_view`，会打开整片 IHC 深度缩放视图：低倍按全片坐标显示核点和 DAB 分级，放大后按需读取有预测的图块轮廓；图像金字塔图块通过 `wsi_pyramid.bin` 按视口读取。若已有旧版 WSI 结果，可先重新运行 WSI 推理以生成 `image_view_wsi.json` 和 `wsi_pyramid.bin`。
+将输出目录整体导入 `image_view` 即可打开 IHC 深度缩放视图。低倍从 `wsi_pyramid.bin` 按视口读取原图，放大后按需显示核轮廓。标题下的三个 DAB 滑块使用 `grade_thresholds` 中的 **1+、2+、3+** 下限。调节后按核内平均 DAB 重新着色并更新全片和当前视野统计；恢复原值可查看原分级。浏览时不会写回推理文件。
 
-默认 WSI 输出包含 `image_view_wsi.json`、`wsi_pyramid.bin`、紧凑点位文件 `points.bin`、轮廓范围包 `contours.bin` 和 `summary.json`。`points.bin` 每条记录保存网格 X/Y 坐标及 0–3 分级；`contours.bin` 按图块保存紧凑核轮廓，清单记录每块的字节范围。PathoAlign 按视野加载这些数据。查看器也继续兼容旧输出中的 `points.geojson` 与 `image_patch_*/ihc_geo/`。
+默认 WSI 输出包含 `image_view_wsi.json`、`wsi_pyramid.bin`、`points.bin`、`contours.bin`、`dab.bin` 和 `summary.json`。清单保持 v2，点位、轮廓及原始 0–3 分级的二进制格式不变。`dab.bin` 保存分级前的完整精度 `dab_mean_rgb2hed`，每百万个核约增加 8 MB。正常推理会自动生成，无需额外参数。
 
 需要运行离线复核报告或 `validate_slide` 时，可加 `--keep-analysis`，额外生成 `nuclei.csv.gz`、`points.geojson`、`tiles.csv` 和静态预览。预览由已生成的金字塔构建；ROI 推理显示处理区域。该选项不会生成 PATCH TIFF。
 
@@ -134,11 +134,32 @@ bash ihc_yolo/run.sh predict \
 |---|---|
 | `image_view_wsi.json`、`wsi_pyramid.bin` | PathoAlign 的全片图像索引和按视口读取的多分辨率 JPEG 图块 |
 | `points.bin`、`contours.bin` | 紧凑逐核中心/分级，以及放大后按需读取的核分割轮廓 |
+| `dab.bin` | 核内平均 DAB 及各预测图块对应的核序号范围，供三阈值实时分级 |
 | `summary.json` | 切片尺寸、实际范围、跨块处理、跳过原因、总计数和分阶段耗时 `timings_seconds` |
 | `--keep-analysis` 生成的 CSV、GeoJSON、预览图 | 可选的逐核记录、逐图块统计和复核资料 |
 | `validation.json` | 加 `--keep-analysis` 后由 `validate_slide` 生成的坐标、计数和重叠检查结论 |
 
-默认 WSI 输出专用于 PathoAlign。`points.bin` 保存预测网格坐标，前端再按清单中的 MPP 和原点换算到 WSI；`contours.bin` 的图块范围索引与 `origin_grid` 用于局部解码和坐标还原。
+默认 WSI 输出专用于 PathoAlign。`points.bin` 保存预测网格坐标，前端按核中心计数。`contours.bin` 的图块范围索引与 `origin_grid` 用于局部解码和坐标还原。PathoAlign 采用与 PATCH 一致的阴性蓝、弱阳紫、中阳橙、强阳红配色；推理生成的静态预览仍使用下表中的点颜色。
+
+### 旧 WSI 结果补充 DAB
+
+- v1 的 `points.geojson` 有 `properties.measurements.DAB` 时，直接将原结果连同 `image_patch_*/ihc_geo/` 导入 `image_view` 即可。
+- v2 精简目录若保留了同次推理的 `points.geojson`、`summary.json` 和完整的二进制文件，也可以直接导入。生成 `dab.bin` 可省去后续导入时解析大体积 GeoJSON 的开销。
+- v2 仅保留 `points.bin`、`contours.bin` 和清单时，可以用原始 WSI 重新测量已分割的核。JPEG 图像金字塔有压缩损失，无法替代原始 WSI。
+
+在 `IHC_YOLO` 项目根目录运行下列命令之一。工具只新增 `dab.bin`，不覆盖已有文件，不需要 YOLO、权重或 GPU。完成后重新导入目录。
+
+```bash
+# 依次查找 nuclei.csv.gz、points.geojson（配合 summary.json）、summary.json 记录的原始 WSI
+bash ihc_yolo/run.sh backfill_dab --run /path/to/old_wsi_run
+
+# 原图已移动，或要明确指定用原图和保存的轮廓重新测量
+bash ihc_yolo/run.sh backfill_dab --run /path/to/old_wsi_run --wsi /path/to/original.tiff
+```
+
+补算前请保留 `summary.json`，其中记录了原图尺寸、网格和 ROI。全片结果缺少汇总时也可显式指定原图；ROI 缺少原始范围时工具会停止。导入明细会核对核 ID、位置和等级；从原图复算时会检查网格、核中心和含孔洞的轮廓。所有测量值都须在原阈值下复现已保存的分级。缺少原始测量和原图时仍能按原分级浏览。
+
+`dab.bin` 格式 `pathoalign-dab-v1`（小端）：16 字节文件头 `<8sII`（`PAWSDAB1`、核数 N、预测图块数 T），随后是按 `points.bin` 顺序的 N 个 `float64`，最后是 T+1 个 `uint32` 核序号。`prediction_tiles[i]` 的轮廓按文件内顺序使用 `[序号[i], 序号[i+1])` 的测量值；首项为 0，末项为 N，孔洞不单独占序号。
 
 ## 数据和阈值
 

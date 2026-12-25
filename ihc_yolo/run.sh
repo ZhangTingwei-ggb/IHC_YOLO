@@ -16,8 +16,8 @@ if [[ ! -x "$python_bin" ]]; then
 fi
 
 case "${1:-}" in
-  train|predict|calibrate|viewer|validate_slide) module="ihc_yolo.$1" ;;
-  *) echo '用法  bash ihc_yolo/run.sh {train|predict|calibrate|viewer|validate_slide} [参数]（各命令支持 --help）'
+  train|predict|calibrate|viewer|validate_slide|backfill_dab) module="ihc_yolo.$1" ;;
+  *) echo '用法  bash ihc_yolo/run.sh {train|predict|calibrate|viewer|validate_slide|backfill_dab} [参数]（各命令支持 --help）'
      exit 2 ;;
 esac
 shift
